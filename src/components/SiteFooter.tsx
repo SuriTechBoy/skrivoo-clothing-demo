@@ -17,7 +17,7 @@ export function SiteFooter() {
   return (
     <>
       <footer className="bg-[#09090B] text-white border-t border-white/10">
-        <div className="mx-auto max-w-[1600px] px-4 md:px-8 lg:px-14 py-14">
+        <div className="mx-auto max-w-[1600px] px-4 md:px-8 lg:px-14 pt-14 pb-24">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
             <div className="space-y-4">
               <img src="/media/brand/skrivoo-logo-white.webp" alt="SKRIVOO" className="h-12 w-auto object-contain" />
@@ -36,6 +36,8 @@ export function SiteFooter() {
               <Link href="/footwear/" className="block text-[#D4D4D8] hover:text-white">Footwear</Link>
               <Link href="/accessories/" className="block text-[#D4D4D8] hover:text-white">Accessories</Link>
               <Link href="/gym-wear/" className="block text-[#D4D4D8] hover:text-white">Gym Wear</Link>
+              <Link href="/new-arrivals/" className="block text-[#D4D4D8] hover:text-white">New Arrivals</Link>
+              <Link href="/offers/" className="block text-[#D4D4D8] hover:text-white">Offers &amp; Coupons</Link>
             </div>
 
             <div className="space-y-2.5 text-[13px]">
@@ -44,6 +46,8 @@ export function SiteFooter() {
               <Link href="/live-sync/" className="block text-[#D4D4D8] hover:text-white">Live Stock Sync Demo</Link>
               <Link href="/whatsapp-sim/" className="block text-[#D4D4D8] hover:text-white">WhatsApp Simulator</Link>
               <Link href="/support/" className="block text-[#D4D4D8] hover:text-white">Support Desk</Link>
+              <Link href="/stores/" className="block text-[#D4D4D8] hover:text-white">Tirupati Store</Link>
+              <Link href="/about/" className="block text-[#D4D4D8] hover:text-white">About SKRIVOO</Link>
             </div>
 
             <div className="space-y-3 flex flex-col justify-between">

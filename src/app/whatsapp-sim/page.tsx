@@ -63,7 +63,7 @@ export default function WhatsAppSimPage() {
         </aside>
 
         {/* Pane 2: Chat Stream */}
-        <main className="lg:col-span-6 flex flex-col bg-[#ECE5DD]">
+        <section aria-label="WhatsApp conversation thread" className="lg:col-span-6 flex flex-col bg-[#ECE5DD]">
           <div className="px-4 py-3 bg-[#075E54] text-white flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="font-bold text-sm">{activeThread.customerName}</p>
@@ -124,7 +124,7 @@ export default function WhatsAppSimPage() {
               <button type="submit" className="w-10 h-10 rounded-full bg-[#16803C] text-white inline-flex items-center justify-center"><Send className="w-4 h-4" /></button>
             </form>
           </div>
-        </main>
+        </section>
 
         {/* Pane 3: Consent & Context */}
         <aside className="lg:col-span-3 border-l border-[#E5E7EB] p-4 space-y-4 bg-[#FAFAFA]">

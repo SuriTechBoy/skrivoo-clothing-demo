@@ -56,8 +56,51 @@ export interface DemoCoupon {
   type: "PERCENT" | "FLAT";
   value: number;
   minOrderPaise: number;
+  maxDiscountPaise?: number;
+  expiresAt?: string;
   active: boolean;
   description: string;
+}
+
+export interface DemoSupplier {
+  id: string;
+  name: string;
+  contact: string;
+  city: string;
+  categories: string;
+  leadTimeDays: number;
+  outstandingPaise: number;
+  purchasesCount: number;
+}
+
+export interface DemoVyaparSync {
+  id: string;
+  fileName: string;
+  rowsProcessed: number;
+  errorsCount: number;
+  status: "SUCCESS" | "PARTIAL" | "ERROR";
+  summary: string;
+  createdAt: string;
+}
+
+export interface DemoEmployee {
+  id: string;
+  name: string;
+  role: "Owner" | "Store Manager" | "Cashier" | "Inventory Lead";
+  phone: string;
+  active: boolean;
+  salesCount: number;
+  salesPaise: number;
+  lastActive: string;
+}
+
+export interface DemoHeroOverride {
+  lookId: string;
+  headline?: string;
+  title?: string;
+  description?: string;
+  visible: boolean;
+  order: number;
 }
 
 export interface DemoCustomer {
@@ -267,6 +310,11 @@ export interface DemoState {
   loyaltyTxs: DemoLoyaltyTx[];
   staffActivity: { id: string; actor: string; role: string; action: string; createdAt: string }[];
   campaigns: { id: string; name: string; channel: string; audience: string; sentCount: number; createdAt: string }[];
+  suppliers?: DemoSupplier[];
+  vyaparSyncs?: DemoVyaparSync[];
+  employees?: DemoEmployee[];
+  heroOverrides?: DemoHeroOverride[];
+  receivedBatchHashes?: string[];
   demoClockOffsetMins: number;
   syncDemoVariantId: string;
   // Strictly isolated synthetic historical baseline ("Demo Business Data")

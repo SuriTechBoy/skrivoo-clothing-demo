@@ -137,7 +137,7 @@ export default function PosPage() {
             <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
               <div className="relative flex-1">
                 <Barcode className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#525866]" />
-                <input value={barcodeInput} onChange={(e) => setBarcodeInput(e.target.value)} placeholder="Scan barcode or exact SKU + Enter" className="w-full h-10 rounded-lg border border-[#D1D5DB] pl-9 pr-3 text-xs font-mono" />
+                <input value={barcodeInput} onChange={(e) => setBarcodeInput(e.target.value)} placeholder="Scan barcode or SKU (e.g. DEMO-001-03) + Enter" className="w-full h-10 rounded-lg border border-[#D1D5DB] pl-9 pr-3 text-xs font-mono" />
               </div>
               <button type="submit" className="h-10 px-3.5 rounded-lg bg-[#09090B] text-white text-xs font-bold">Add</button>
             </form>
@@ -168,6 +168,7 @@ export default function PosPage() {
                     {p.variants.slice(0, 5).map((vr) => (
                       <button
                         key={vr.id} type="button" disabled={vr.qtyAvailable <= 0}
+                        title={`${vr.sku} · ${vr.colour} · ${vr.size}`}
                         onClick={() => addLine(vr.id, vr.sku, p.title, vr.colour, vr.size, p.pricePaise, vr.qtyAvailable)}
                         className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${vr.qtyAvailable <= 0 ? "bg-[#F3F4F6] text-[#9CA3AF] line-through" : "bg-[#FAFAFA] hover:bg-[#09090B] hover:text-white border-[#D1D5DB]"}`}
                       >

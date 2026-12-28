@@ -4,12 +4,17 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useDemo } from "@/components/DemoProvider";
+import { calculateCartPricing } from "@/lib/demo-db/pricing";
 
 export default function BagPage() {
   const { state, updateBagQty, removeFromBag } = useDemo();
   const cart = state?.cart || [];
-  const subtotalPaise = cart.reduce((a, b) => a + b.pricePaise * b.qty, 0);
-  const shippingPaise = subtotalPaise === 0 || subtotalPaise >= 99900 ? 0 : 7900;
+  const pricing = calculateCartPricing({
+    lines: cart.map((c) => ({ pricePaise: c.pricePaise, qty: c.qty })),
+    coupons: state?.coupons || [],
+  });
+  const subtotalPaise = pricing.subtotalPaise;
+  const shippingPaise = pricing.shippingPaise;
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 md:px-8 py-10 space-y-6">

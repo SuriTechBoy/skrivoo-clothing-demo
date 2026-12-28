@@ -1,9 +1,10 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import type { DemoExpense, DemoOrder, DemoProduct, DemoState, PaymentSplit } from "@/lib/demo-db/schema";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { DemoExpense, DemoHeroOverride, DemoOrder, DemoProduct, DemoState, DemoSupplier, DemoVyaparSync, PaymentSplit } from "@/lib/demo-db/schema";
 import {
   applyAddExpense,
+  applyBatchStockReceive,
   applyCreateProduct,
   applyOnlineCheckout,
   applyOrderStatusChange,
@@ -16,6 +17,7 @@ import {
   persistAndBroadcast,
   resetDemoStorageOnly,
   subscribeCrossTab,
+  type CsvReceivePreview,
 } from "@/lib/demo-db/engine";
 import { runBrowserCustomerAi } from "@/lib/demo-db/ai";
 
@@ -37,6 +39,7 @@ interface DemoContextValue {
   quickOnlineBuy: (opts: { variantId: string; qty?: number; customerName?: string; city?: string }) => { ok: true; order: DemoOrder } | { ok: false; error: string };
   posSale: (opts: { lines: { variantId: string; qty: number }[]; discountPaise: number; customerName?: string; paymentSplits: PaymentSplit[]; idempotencyKey: string }) => { ok: true; order: DemoOrder } | { ok: false; error: string };
   adjustStock: (opts: { variantId: string; delta: number; type: "RECEIVE" | "ADJUST" | "DAMAGED" | "SYNC_DEMO"; reason: string; actor?: string; newCostPaise?: number }) => { ok: boolean; error?: string };
+  batchReceiveStock: (csvText: string, options?: { actor?: string; reference?: string }) => { ok: boolean; error?: string; updatedCount?: number; totalUnitsAdded?: number; preview?: CsvReceivePreview };
   createProduct: (product: DemoProduct) => void;
   updateProduct: (product: DemoProduct) => void;
   duplicateProduct: (productId: string) => void;
@@ -53,6 +56,11 @@ interface DemoContextValue {
   advanceDemoClock: (mins: number) => void;
   launchCampaign: (name: string, audience: string) => void;
   triggerAbandonedCartReminder: () => void;
+  saveSupplier: (supplier: DemoSupplier) => void;
+  addVyaparSync: (sync: Omit<DemoVyaparSync, "id" | "createdAt">) => void;
+  toggleEmployee: (empId: string) => void;
+  saveHeroOverride: (ov: DemoHeroOverride) => void;
+  resetHeroOverrides: () => void;
   resetAllDemoData: () => Promise<void>;
 }
 
@@ -60,6 +68,7 @@ const DemoContext = createContext<DemoContextValue | null>(null);
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<DemoState | null>(null);
+  const latestStateRef = useRef<DemoState | null>(null);
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
 
@@ -73,12 +82,16 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void loadDemoState().then((s) => {
       if (active) {
+        latestStateRef.current = s;
         setState(s);
         setReady(true);
       }
     });
     const unsub = subscribeCrossTab((updated) => {
-      if (active) setState(updated);
+      if (active) {
+        latestStateRef.current = updated;
+        setState(updated);
+      }
     });
     return () => {
       active = false;
@@ -87,6 +100,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const commit = useCallback((next: DemoState) => {
+    latestStateRef.current = next;
     setState(next);
     void persistAndBroadcast(next);
   }, []);
@@ -269,8 +283,9 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   const adjustStock = useCallback(
     (opts: Parameters<DemoContextValue["adjustStock"]>[0]) => {
-      if (!state) return { ok: false, error: "Demo not ready." };
-      const res = applyStockAdjustment(state, opts);
+      const current = latestStateRef.current;
+      if (!current) return { ok: false, error: "Demo not ready." };
+      const res = applyStockAdjustment(current, opts);
       if (!res.ok) {
         toast(res.error, "err");
         return res;
@@ -279,7 +294,23 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       toast("Inventory updated across all tabs & modules");
       return { ok: true };
     },
-    [state, commit, toast]
+    [commit, toast]
+  );
+
+  const batchReceiveStock = useCallback(
+    (csvText: string, options?: { actor?: string; reference?: string }) => {
+      const current = latestStateRef.current;
+      if (!current) return { ok: false, error: "Demo not ready." };
+      const res = applyBatchStockReceive(current, csvText, options);
+      if (!res.ok) {
+        toast(res.error, "err");
+        return { ok: false, error: res.error, preview: res.preview };
+      }
+      commit(res.state);
+      toast(`Received ${res.updatedCount} SKU(s) (+${res.totalUnitsAdded} units) atomically!`);
+      return { ok: true, updatedCount: res.updatedCount, totalUnitsAdded: res.totalUnitsAdded, preview: res.preview };
+    },
+    [commit, toast]
   );
 
   const createProduct = useCallback(
@@ -538,6 +569,52 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     toast("Simulated abandoned-cart reminder delivered to WhatsApp Studio!");
   }, [state, commit, toast]);
 
+  const saveSupplier = useCallback((supplier: DemoSupplier) => {
+    if (!state) return;
+    const next = cloneState(state);
+    const list = [...(next.suppliers || [])];
+    const idx = list.findIndex((s) => s.id === supplier.id);
+    if (idx !== -1) list[idx] = supplier;
+    else list.unshift(supplier);
+    next.suppliers = list;
+    commit(next);
+    toast(`Supplier "${supplier.name}" saved`);
+  }, [state, commit, toast]);
+
+  const addVyaparSync = useCallback((sync: Omit<DemoVyaparSync, "id" | "createdAt">) => {
+    if (!state) return;
+    const next = cloneState(state);
+    next.vyaparSyncs = [{ ...sync, id: `vyp_${Date.now()}`, createdAt: new Date().toISOString() }, ...(next.vyaparSyncs || [])];
+    commit(next);
+    toast(`Vyapar sync logged (${sync.rowsProcessed} rows)`);
+  }, [state, commit, toast]);
+
+  const toggleEmployee = useCallback((empId: string) => {
+    if (!state) return;
+    const next = cloneState(state);
+    next.employees = (next.employees || []).map((e) => (e.id === empId ? { ...e, active: !e.active } : e));
+    commit(next);
+    toast("Employee status updated");
+  }, [state, commit, toast]);
+
+  const saveHeroOverride = useCallback((ov: DemoHeroOverride) => {
+    if (!state) return;
+    const next = cloneState(state);
+    const list = [...(next.heroOverrides || [])].filter((x) => x.lookId !== ov.lookId);
+    list.push(ov);
+    next.heroOverrides = list;
+    commit(next);
+    toast(`Hero CMS updated for ${ov.lookId}`);
+  }, [state, commit, toast]);
+
+  const resetHeroOverrides = useCallback(() => {
+    if (!state) return;
+    const next = cloneState(state);
+    next.heroOverrides = [];
+    commit(next);
+    toast("Hero restored to default Phase 8.1 campaign");
+  }, [state, commit, toast]);
+
   const resetAllDemoData = useCallback(async () => {
     const fresh = await resetDemoStorageOnly();
     setState(fresh);
@@ -548,15 +625,15 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     <DemoContext.Provider
       value={{
         ready, state, toast, addToBag, updateBagQty, removeFromBag, toggleWishlist,
-        checkout, quickOnlineBuy, posSale, adjustStock, createProduct, updateProduct, duplicateProduct,
+        checkout, quickOnlineBuy, posSale, adjustStock, batchReceiveStock, createProduct, updateProduct, duplicateProduct,
         archiveProduct, addCategory, addExpense, setOrderStatus, markNotificationsRead,
         clearNotifications, sendWhatsApp, toggleWaConsent, toggleWaHuman, clearWaThread,
-        advanceDemoClock, launchCampaign, triggerAbandonedCartReminder, resetAllDemoData,
+        advanceDemoClock, launchCampaign, triggerAbandonedCartReminder, saveSupplier, addVyaparSync, toggleEmployee, saveHeroOverride, resetHeroOverrides, resetAllDemoData,
       }}
     >
       {children}
-      {/* Unobtrusive Toast Notifications */}
-      <div className="fixed bottom-20 left-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs">
+      {/* Unobtrusive Toast Notifications (top-right, never overlaps footer or Sync table) */}
+      <div className="fixed top-[104px] right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs">
         {toasts.map((t) => (
           <div
             key={t.id}

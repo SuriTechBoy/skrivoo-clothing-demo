@@ -43,7 +43,7 @@ export function CustomerAiWidget() {
   const isHome = pathname === "/";
 
   return (
-    <div className={`fixed ${isHome ? "bottom-[88px] md:bottom-5" : "bottom-4 md:bottom-5"} right-4 md:right-5 z-30 font-jakarta`}>
+    <div className={`fixed ${isHome ? "bottom-[88px] md:bottom-14" : "bottom-4 md:bottom-14"} right-4 md:right-5 z-30 font-jakarta`}>
       {!open ? (
         <button
           type="button"

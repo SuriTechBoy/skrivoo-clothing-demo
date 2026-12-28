@@ -8,6 +8,7 @@ import type {
   PaymentSplit,
   SeedPayload,
 } from "./schema";
+import { calculateCartPricing } from "./pricing";
 
 const DB_NAME = "skrivoo_public_demo_v1";
 const DB_VERSION = 1;
@@ -146,6 +147,21 @@ export function buildInitialState(seed: SeedPayload): DemoState {
     ],
     demoClockOffsetMins: 0,
     syncDemoVariantId: sampleSyncVar?.id || "",
+    suppliers: [
+      { id: "sup_01", name: "Tirupur Knitwear Mills (Demo)", contact: "+91 90000 11001", city: "Tirupur", categories: "Oversized Tee, Hoodie, Compression Top", leadTimeDays: 7, outstandingPaise: 4200000, purchasesCount: 14 },
+      { id: "sup_02", name: "Surat Looms & Denim (Demo)", contact: "+91 90000 11002", city: "Surat", categories: "Casual Shirt, Cargo, Jeans", leadTimeDays: 9, outstandingPaise: 2850000, purchasesCount: 11 },
+      { id: "sup_03", name: "Agra Street Footwear (Demo)", contact: "+91 90000 11003", city: "Agra", categories: "Sneakers, Loafers, Boots", leadTimeDays: 10, outstandingPaise: 1900000, purchasesCount: 7 },
+    ],
+    vyaparSyncs: [
+      { id: "vyp_01", fileName: "tirupati-counter-sample.csv", rowsProcessed: 48, errorsCount: 0, status: "SUCCESS", summary: "Opening synthetic counter sync imported cleanly.", createdAt: now },
+    ],
+    employees: [
+      { id: "emp_01", name: "Shiva (Founder / CEO)", role: "Owner", phone: "+91 90000 20001", active: true, salesCount: 18, salesPaise: 2840000, lastActive: now },
+      { id: "emp_02", name: "Ramesh K.", role: "Store Manager", phone: "+91 90000 20002", active: true, salesCount: 112, salesPaise: 15980000, lastActive: now },
+      { id: "emp_03", name: "Suresh M.", role: "Cashier", phone: "+91 90000 20003", active: true, salesCount: 204, salesPaise: 26340000, lastActive: now },
+      { id: "emp_04", name: "Deepak V.", role: "Inventory Lead", phone: "+91 90000 20004", active: true, salesCount: 16, salesPaise: 1890000, lastActive: now },
+    ],
+    heroOverrides: [],
     demoBusinessOrders: seed.demoBusinessOrders,
     demoBusinessExpenses: seed.demoBusinessExpenses,
     demoBusinessProductAgg: seed.demoBusinessProductAgg,
@@ -396,22 +412,22 @@ export function applyOnlineCheckout(
     });
   }
 
-  let discount = 0;
-  let usedCoupon: string | undefined;
-  if (opts.couponCode) {
-    const c = next.coupons.find((x) => x.active && x.code.toUpperCase() === opts.couponCode!.trim().toUpperCase());
-    if (c && subtotal >= c.minOrderPaise) {
-      usedCoupon = c.code;
-      discount = c.type === "PERCENT" ? Math.round((subtotal * c.value) / 100) : Math.min(subtotal, c.value);
-    }
-  }
-
   const cust = next.customers.find((c) => c.id === next.activeCustomerId) || next.customers[0];
-  const reqPts = Math.max(0, Math.min(opts.redeemPoints || 0, cust?.loyaltyPoints || 0, 500));
-  const loyaltyDisc = reqPts * 100; // 1 pt = ₹1
-  const shipping = subtotal - discount >= 99900 ? 0 : 7900;
-  const total = Math.max(0, subtotal - discount - loyaltyDisc + shipping);
-  const earnPts = Math.max(5, Math.floor(total / 5000)); // 1 pt per ₹50
+  const pricing = calculateCartPricing({
+    lines: orderItems.map((it) => ({ pricePaise: it.unitPricePaise, qty: it.qty })),
+    coupons: next.coupons,
+    couponCode: opts.couponCode,
+    availableLoyaltyPoints: cust?.loyaltyPoints || 0,
+    requestedRedeemPoints: opts.redeemPoints || 0,
+    nowIso: now,
+  });
+  const discount = pricing.couponDiscountPaise;
+  const usedCoupon = pricing.couponCode;
+  const reqPts = pricing.loyaltyPointsRedeemed;
+  const loyaltyDisc = pricing.loyaltyDiscountPaise;
+  const shipping = pricing.shippingPaise;
+  const total = pricing.totalPaise;
+  const earnPts = pricing.estimatedEarnPoints;
   const orderNumber = `SKR-DEMO-${Math.floor(100000 + Math.random() * 899999)}`;
 
   const order: DemoOrder = {
@@ -793,4 +809,239 @@ export function applyOrderStatusChange(
   }
 
   return next;
+}
+
+
+// ============================================================
+// BUG-005 FIX: ATOMIC MULTI-ROW CSV STOCK RECEIVING
+// ============================================================
+
+export type CsvReceiveRowStatus =
+  | "VALID"
+  | "INVALID_SKU"
+  | "DUPLICATE_SKU"
+  | "EMPTY_QTY"
+  | "INVALID_QTY"
+  | "NEGATIVE_QTY"
+  | "INVALID_COST";
+
+export interface CsvReceivePreviewRow {
+  rowNum: number;
+  rawLine: string;
+  sku: string;
+  productTitle?: string;
+  variantId?: string;
+  colour?: string;
+  size?: string;
+  prevQty?: number;
+  qty: number | null;
+  newQty?: number;
+  unitCostInr?: number | null;
+  status: CsvReceiveRowStatus;
+  error?: string;
+}
+
+export interface CsvReceivePreview {
+  batchHash: string;
+  duplicateBatch: boolean;
+  rows: CsvReceivePreviewRow[];
+  validCount: number;
+  invalidCount: number;
+  totalUnitsToAdd: number;
+  canCommit: boolean;
+  summaryError?: string;
+}
+
+export function computeBatchHash(csvText: string): string {
+  const normalized = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/\s+/g, " "))
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `batch_${(hash >>> 0).toString(16).padStart(8, "0")}_${normalized.split("\n").length}`;
+}
+
+export function previewCsvStockReceive(state: DemoState, csvText: string): CsvReceivePreview {
+  const batchHash = computeBatchHash(csvText);
+  const duplicateBatch = Boolean((state.receivedBatchHashes || []).includes(batchHash));
+  const rawLines = csvText.split(/\r?\n/);
+
+  const variantBySku = new Map<string, { product: DemoProduct; variant: DemoProduct["variants"][number] }>();
+  for (const product of state.products) {
+    for (const variant of product.variants) {
+      variantBySku.set(variant.sku.trim().toLowerCase(), { product, variant });
+    }
+  }
+
+  const seenSkus = new Set<string>();
+  const rows: CsvReceivePreviewRow[] = [];
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = (rawLines[i] || "").trim();
+    if (!line) continue;
+    if (i === 0 && /^sku\s*,/i.test(line)) continue;
+
+    const parts = line.split(",");
+    const sku = (parts[0] || "").trim();
+    const skuKey = sku.toLowerCase();
+    const qtyStr = (parts[1] ?? "").trim();
+    const costStr = (parts[2] ?? "").trim();
+
+    if (!sku) {
+      rows.push({ rowNum: i + 1, rawLine: line, sku: "(empty)", qty: null, status: "INVALID_SKU", error: "Missing SKU value." });
+      continue;
+    }
+
+    const hit = variantBySku.get(skuKey);
+    if (!hit) {
+      rows.push({ rowNum: i + 1, rawLine: line, sku, qty: qtyStr ? Number(qtyStr) : null, status: "INVALID_SKU", error: `SKU "${sku}" does not exist in catalogue.` });
+      continue;
+    }
+
+    if (seenSkus.has(skuKey)) {
+      rows.push({
+        rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+        variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+        prevQty: hit.variant.qtyAvailable, qty: qtyStr ? Number(qtyStr) : null,
+        status: "DUPLICATE_SKU", error: `Repeated SKU "${hit.variant.sku}" in the same batch — combine into one row.`,
+      });
+      continue;
+    }
+    seenSkus.add(skuKey);
+
+    if (qtyStr === "") {
+      rows.push({
+        rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+        variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+        prevQty: hit.variant.qtyAvailable, qty: null, status: "EMPTY_QTY", error: "Quantity is empty.",
+      });
+      continue;
+    }
+
+    const qtyNum = Number(qtyStr);
+    if (!Number.isFinite(qtyNum) || !Number.isInteger(qtyNum)) {
+      rows.push({
+        rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+        variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+        prevQty: hit.variant.qtyAvailable, qty: Number.isFinite(qtyNum) ? qtyNum : null,
+        status: "INVALID_QTY", error: `Quantity "${qtyStr}" must be a positive whole number.`,
+      });
+      continue;
+    }
+
+    if (qtyNum <= 0) {
+      rows.push({
+        rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+        variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+        prevQty: hit.variant.qtyAvailable, qty: qtyNum,
+        status: "NEGATIVE_QTY", error: `Quantity must be greater than zero (got ${qtyNum}).`,
+      });
+      continue;
+    }
+
+    let unitCostInr: number | null = null;
+    if (costStr !== "") {
+      const cNum = Number(costStr);
+      if (!Number.isFinite(cNum) || cNum < 0) {
+        rows.push({
+          rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+          variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+          prevQty: hit.variant.qtyAvailable, qty: qtyNum,
+          status: "INVALID_COST", error: `Unit cost "${costStr}" must be a non-negative number.`,
+        });
+        continue;
+      }
+      unitCostInr = cNum;
+    }
+
+    rows.push({
+      rowNum: i + 1, rawLine: line, sku: hit.variant.sku, productTitle: hit.product.title,
+      variantId: hit.variant.id, colour: hit.variant.colour, size: hit.variant.size,
+      prevQty: hit.variant.qtyAvailable, qty: qtyNum, newQty: hit.variant.qtyAvailable + qtyNum,
+      unitCostInr, status: "VALID",
+    });
+  }
+
+  const validRows = rows.filter((r) => r.status === "VALID");
+  const invalidCount = rows.length - validRows.length;
+  const totalUnitsToAdd = validRows.reduce((sum, r) => sum + (r.qty || 0), 0);
+
+  let summaryError: string | undefined;
+  if (rows.length === 0) summaryError = "No CSV rows to import.";
+  else if (duplicateBatch) summaryError = "Duplicate batch detected — this exact CSV payload was already received.";
+  else if (invalidCount > 0) summaryError = `Batch rejected: ${invalidCount} invalid row(s) found. Fix all errors before committing (zero partial writes).`;
+
+  return {
+    batchHash, duplicateBatch, rows,
+    validCount: validRows.length, invalidCount, totalUnitsToAdd,
+    canCommit: rows.length > 0 && !duplicateBatch && invalidCount === 0,
+    summaryError,
+  };
+}
+
+export function applyBatchStockReceive(
+  state: DemoState,
+  csvText: string,
+  options?: { actor?: string; reference?: string }
+):
+  | { ok: true; state: DemoState; preview: CsvReceivePreview; updatedCount: number; totalUnitsAdded: number }
+  | { ok: false; error: string; preview: CsvReceivePreview } {
+  const preview = previewCsvStockReceive(state, csvText);
+  if (!preview.canCommit) {
+    return { ok: false, error: preview.summaryError || "Invalid CSV batch.", preview };
+  }
+
+  const next = cloneState(state);
+  const now = new Date(Date.now() + next.demoClockOffsetMins * 60_000).toISOString();
+  const actor = options?.actor || "Admin Demo";
+  const refLabel = options?.reference?.trim() || preview.batchHash;
+
+  for (const row of preview.rows) {
+    if (!row.variantId || !row.qty) continue;
+    const found = findVariant(next, row.variantId);
+    if (!found) {
+      return { ok: false, error: `Variant vanished during commit for ${row.sku}. Batch aborted.`, preview };
+    }
+    const prevQty = found.variant.qtyAvailable;
+    found.variant.qtyAvailable += row.qty;
+    if (typeof row.unitCostInr === "number" && row.unitCostInr >= 0) {
+      found.product.costPaise = Math.round(row.unitCostInr * 100);
+    }
+    next.stockMovements.unshift({
+      id: uid("mov"),
+      variantId: found.variant.id,
+      sku: found.variant.sku,
+      productTitle: found.product.title,
+      type: "RECEIVE",
+      delta: row.qty,
+      prevQty,
+      newQty: found.variant.qtyAvailable,
+      reason: `Batch CSV Receive (${refLabel})`,
+      actor,
+      createdAt: now,
+    });
+  }
+
+  next.receivedBatchHashes = [...(next.receivedBatchHashes || []), preview.batchHash];
+  next.staffActivity.unshift({
+    id: uid("act"),
+    actor,
+    role: "Admin",
+    action: `Committed batch CSV receive: ${preview.validCount} SKU(s), +${preview.totalUnitsToAdd} units (${refLabel})`,
+    createdAt: now,
+  });
+
+  return {
+    ok: true,
+    state: next,
+    preview,
+    updatedCount: preview.validCount,
+    totalUnitsAdded: preview.totalUnitsToAdd,
+  };
 }

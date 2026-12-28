@@ -38,6 +38,9 @@ body { background-color: #ffffff; color: #111318; font-family: var(--font-sk-int
 }
 .sk-fade-up { animation: skFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
 :focus-visible { outline: 2px solid #d90429; outline-offset: 2px; }
+.sk-no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.sk-no-scrollbar::-webkit-scrollbar { display: none; }
+.sk-dark-scroll { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .sk-fade-up { animation: none; }

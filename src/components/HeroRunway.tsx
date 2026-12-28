@@ -78,7 +78,23 @@ export function HeroRunway() {
 
   const active = RUNWAY_THEMES[activeIdx]!;
   const activeProduct = productByCode.get(active.styleCode);
+  const touchStartX = useRef<number | null>(null);
   const centerXPct = isMobile ? 50 : 56;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (drawerLook) {
+        if (e.key === "Escape") setDrawerLook(null);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowRight") step(1);
+      else if (e.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerLook, step]);
 
   return (
     <>
@@ -87,6 +103,13 @@ export function HeroRunway() {
         aria-label="SKRIVOO Full-Width Interactive Founder Runway"
         data-active-look={active.id}
         data-autoplay-ms={String(HERO_AUTOPLAY_MS)}
+        onTouchStart={(e) => { touchStartX.current = e.touches[0]?.clientX ?? null; }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current === null) return;
+          const dx = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(dx) >= 42) step(dx < 0 ? 1 : -1);
+        }}
         style={{ backgroundColor: active.bgBase }}
         className="relative w-full overflow-hidden h-[calc(100svh-104px)] min-h-[600px] max-h-[860px] select-none transition-[background-color] duration-[600ms]"
       >
@@ -265,7 +288,7 @@ export function HeroRunway() {
 
         {/* Bottom-Right Thumbnails */}
         <nav aria-label="Runway thumbnails" className="absolute bottom-3 sm:bottom-8 lg:bottom-10 left-3 right-3 sm:left-auto sm:right-[168px] z-30 flex items-center justify-center sm:justify-end">
-          <div className={`flex items-end gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-lg border backdrop-blur-md overflow-x-auto max-w-full ${active.isDark ? "bg-black/50 border-white/25" : "bg-white/75 border-[#09090B]/20"}`}>
+          <div className={`flex items-end gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-lg border backdrop-blur-md overflow-x-auto sk-no-scrollbar max-w-full ${active.isDark ? "bg-black/50 border-white/25" : "bg-white/75 border-[#09090B]/20"}`}>
             {RUNWAY_THEMES.map((look, i) => {
               const isAct = i === activeIdx;
               return (
@@ -310,7 +333,8 @@ export function HeroRunway() {
               </div>
               {!drawerLook.exactMatch && drawerLook.matchDisclaimer && (
                 <div className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-[12px] text-[#92400E]">
-                  <strong>Similar styles inspired by this look.</strong> {drawerLook.matchDisclaimer}
+                  <strong>Similar styles inspired by this look.</strong>{" "}
+                  {drawerLook.matchDisclaimer.replace(/^similar styles inspired by this look\.?\s*/i, "")}
                 </div>
               )}
               {drawerLook.mappedItems.map((mi) => {

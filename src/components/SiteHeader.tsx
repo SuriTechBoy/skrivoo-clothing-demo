@@ -11,7 +11,8 @@ const NAV_LINKS = [
   { label: "FOOTWEAR", href: "/footwear/" },
   { label: "ACCESSORIES", href: "/accessories/" },
   { label: "GYM WEAR", href: "/gym-wear/" },
-  { label: "LIVE SYNC", href: "/live-sync/" },
+  { label: "NEW ARRIVALS", href: "/new-arrivals/" },
+  { label: "OFFERS", href: "/offers/" },
 ];
 
 export function SiteHeader() {

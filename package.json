@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 4173",
-    "build": "next build",
+    "build": "next build && node scripts/fix-static-rsc.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
